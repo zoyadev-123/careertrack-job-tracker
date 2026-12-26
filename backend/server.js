@@ -13,7 +13,10 @@ const requireAuth = require('./require-auth.js');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-if (process.env.RENDER === 'true') {
+if (
+    process.env.RENDER === 'true' ||
+    process.env.VERCEL === '1'
+) {
     app.set('trust proxy', 1);
 }
 
@@ -321,4 +324,11 @@ async function startServer() {
     }
 }
 
-startServer();
+if (
+    require.main === module &&
+    process.env.VERCEL !== '1'
+) {
+    startServer();
+}
+
+module.exports = app;
