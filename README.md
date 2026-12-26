@@ -1,4 +1,13 @@
+
 # CareerTrack — Full Stack Job Application Tracker
+## Live Demo
+
+- [CareerTrack — Live Website](https://careertrack-job-tracker.vercel.app/)
+
+Hosted on Vercel with a Turso cloud database.
+
+This project is intended for portfolio demonstration.
+Please use sample data rather than sensitive personal information.
 
 CareerTrack is a full-stack web application that helps users
 organize, manage, and track their job and internship applications.
@@ -147,9 +156,10 @@ ChatGPT and Claude were used for development guidance,
 frontend generation, integration, debugging, and code review.
 ## Cloud Deployment
 
-- Hosting: Render Web Service
+- Hosting: Vercel Services (Hobby plan, Beta)
 - Database: Turso Cloud (libSQL)
-- Frontend: React production build served by Express
+- Frontend: React and Vite static deployment
+- Backend: Express on Vercel Functions
 - Database credentials: Server-side environment variables
 - HTTPS and secure session cookies in production
 
