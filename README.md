@@ -77,15 +77,28 @@ State-changing API requests require the header
 
 ## Local Installation
 
-Requires Node.js with built-in SQLite support.
 Developed using Node.js 26.
+
+The deployment branch uses Turso Cloud, a SQLite-compatible
+cloud database, instead of a local SQLite file.
+
+### Configure environment variables
+
+Create a `backend/.env` file:
+
+```env
+TURSO_DATABASE_URL=your_database_url
+TURSO_AUTH_TOKEN=your_database_token
+```
+
+Never commit actual environment credentials to GitHub.
 
 ### Start the backend
 
 ```bash
 cd backend
 npm ci
-node server.js
+node --env-file=.env server.js
 ```
 
 Backend: http://localhost:5000
@@ -132,7 +145,17 @@ persistent storage, and production security configuration.
 
 ChatGPT and Claude were used for development guidance,
 frontend generation, integration, debugging, and code review.
+## Cloud Deployment
 
+- Hosting: Render Web Service
+- Database: Turso Cloud (libSQL)
+- Frontend: React production build served by Express
+- Database credentials: Server-side environment variables
+- HTTPS and secure session cookies in production
+
+The application is designed as a portfolio demonstration.
+It does not yet include email verification, password recovery,
+or a production-grade distributed rate limiter.
 ## Developer
 
 **Zoya Zahoor**

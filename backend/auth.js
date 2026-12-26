@@ -1,6 +1,7 @@
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
-const db = require('./auth-database.js');
+const { db } = require('./cloud-database.js');
+
 const {
     hashPassword,
     verifyPassword
@@ -28,6 +29,8 @@ const registerLimiter = rateLimit({
 });
 
 router.post('/register', registerLimiter, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+
     const { name, email, password } = req.body || {};
 
     if (
@@ -48,17 +51,20 @@ router.post('/register', registerLimiter, async (req, res) => {
 
     const passwordHash = await hashPassword(password);
 
-    const result = db.prepare(`
-        INSERT INTO users (name, email, password_hash)
-        VALUES (?, ?, ?)
-        ON CONFLICT(email) DO NOTHING
-    `).run(
-        name.trim(),
-        email.trim().toLowerCase(),
-        passwordHash
-    );
+    const result = await db.execute({
+        sql: `
+            INSERT INTO users (name, email, password_hash)
+            VALUES (?, ?, ?)
+            ON CONFLICT(email) DO NOTHING
+        `,
+        args: [
+            name.trim(),
+            email.trim().toLowerCase(),
+            passwordHash
+        ]
+    });
 
-    if (result.changes === 0) {
+    if (result.rowsAffected === 0) {
         return res.status(409).json({
             message: 'Unable to create account with these details'
         });
@@ -68,6 +74,7 @@ router.post('/register', registerLimiter, async (req, res) => {
         message: 'Registration successful'
     });
 });
+
 const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 10,
@@ -99,9 +106,16 @@ router.post('/login', loginLimiter, async (req, res) => {
         });
     }
 
-    const user = db.prepare(
-        'SELECT * FROM users WHERE email = ?'
-    ).get(email.trim().toLowerCase());
+    const result = await db.execute({
+        sql: `
+            SELECT id, name, email, password_hash
+            FROM users
+            WHERE email = ?
+        `,
+        args: [email.trim().toLowerCase()]
+    });
+
+    const user = result.rows[0];
 
     const validPassword = await verifyPassword(
         password,
@@ -114,7 +128,7 @@ router.post('/login', loginLimiter, async (req, res) => {
         });
     }
 
-    createSession(res, user.id);
+    await createSession(res, user.id);
 
     res.json({
         message: 'Login successful',
@@ -125,13 +139,14 @@ router.post('/login', loginLimiter, async (req, res) => {
         }
     });
 });
+
 router.get('/me', requireAuth, (req, res) => {
     res.json({
         user: req.user
     });
 });
 
-router.post('/logout', (req, res) => {
+router.post('/logout', async (req, res) => {
     res.set('Cache-Control', 'no-store');
 
     const token = req.cookies?.[COOKIE_NAME];
@@ -140,9 +155,10 @@ router.post('/logout', (req, res) => {
         typeof token === 'string' &&
         /^[a-f0-9]{64}$/.test(token)
     ) {
-        db.prepare(
-            'DELETE FROM sessions WHERE token_hash = ?'
-        ).run(hashToken(token));
+        await db.execute({
+            sql: 'DELETE FROM sessions WHERE token_hash = ?',
+            args: [hashToken(token)]
+        });
     }
 
     res.clearCookie(COOKIE_NAME, cookieOptions);

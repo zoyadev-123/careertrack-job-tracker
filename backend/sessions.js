@@ -1,5 +1,6 @@
+
 const { randomBytes, createHash } = require('node:crypto');
-const db = require('./auth-database.js');
+const { db } = require('./cloud-database.js');
 
 const COOKIE_NAME = 'careertrack_session';
 
@@ -18,22 +19,28 @@ function hashToken(token) {
         .digest('hex');
 }
 
-function createSession(res, userId) {
+async function createSession(res, userId) {
     const token = randomBytes(32).toString('hex');
+    const now = Date.now();
 
-    db.prepare(
-        'DELETE FROM sessions WHERE expires_at <= ?'
-    ).run(Date.now());
-
-    db.prepare(`
-        INSERT INTO sessions
-        (token_hash, user_id, expires_at)
-        VALUES (?, ?, ?)
-    `).run(
-        hashToken(token),
-        userId,
-        Date.now() + SESSION_DURATION
-    );
+    await db.batch([
+        {
+            sql: 'DELETE FROM sessions WHERE expires_at <= ?',
+            args: [now]
+        },
+        {
+            sql: `
+                INSERT INTO sessions
+                (token_hash, user_id, expires_at)
+                VALUES (?, ?, ?)
+            `,
+            args: [
+                hashToken(token),
+                userId,
+                now + SESSION_DURATION
+            ]
+        }
+    ], 'write');
 
     res.cookie(COOKIE_NAME, token, {
         ...cookieOptions,

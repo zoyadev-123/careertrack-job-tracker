@@ -1,15 +1,27 @@
+
 const express = require('express');
 const cookieParser = require('cookie-parser');
+const path = require('node:path');
 
-const db = require('./auth-database.js');
+const {
+    db,
+    initializeDatabase
+} = require('./cloud-database.js');
+
 const authRoutes = require('./auth.js');
 const requireAuth = require('./require-auth.js');
 
 const app = express();
-const PORT = 5000;
+const PORT = process.env.PORT || 5000;
+if (process.env.RENDER === 'true') {
+    app.set('trust proxy', 1);
+}
+
+app.disable('x-powered-by');
 
 app.use(express.json({ limit: '32kb' }));
 app.use(cookieParser());
+
 app.use('/api', (req, res, next) => {
     const safeMethods = ['GET', 'HEAD', 'OPTIONS'];
 
@@ -57,7 +69,10 @@ function validDate(value) {
 }
 
 function validUrl(value) {
-    if (typeof value !== 'string' || value.length > 2000) {
+    if (
+        typeof value !== 'string' ||
+        value.length > 2000
+    ) {
         return false;
     }
 
@@ -88,28 +103,24 @@ function validApplication(data) {
     );
 }
 
-function findApplication(id, userId) {
-    return db.prepare(`
-        SELECT * FROM applications
-        WHERE id = ? AND user_id = ?
-    `).get(id, userId);
-}
-
 // GET — Read own applications
 
-app.get('/api/applications', (req, res) => {
-    const applications = db.prepare(`
-        SELECT * FROM applications
-        WHERE user_id = ?
-        ORDER BY id DESC
-    `).all(req.user.id);
+app.get('/api/applications', async (req, res) => {
+    const result = await db.execute({
+        sql: `
+            SELECT * FROM applications
+            WHERE user_id = ?
+            ORDER BY id DESC
+        `,
+        args: [req.user.id]
+    });
 
-    res.json(applications);
+    res.json(result.rows);
 });
 
 // POST — Create application
 
-app.post('/api/applications', (req, res) => {
+app.post('/api/applications', async (req, res) => {
     const data = {
         status: 'Applied',
         job_url: '',
@@ -123,29 +134,31 @@ app.post('/api/applications', (req, res) => {
         });
     }
 
-    const result = db.prepare(`
-        INSERT INTO applications
-        (user_id, company, position, status,
-         applied_date, job_url, notes)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(
-        req.user.id,
-        data.company.trim(),
-        data.position.trim(),
-        data.status,
-        data.applied_date,
-        data.job_url.trim(),
-        data.notes.trim()
-    );
+    const result = await db.execute({
+        sql: `
+            INSERT INTO applications
+            (user_id, company, position, status,
+             applied_date, job_url, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            RETURNING *
+        `,
+        args: [
+            req.user.id,
+            data.company.trim(),
+            data.position.trim(),
+            data.status,
+            data.applied_date,
+            data.job_url.trim(),
+            data.notes.trim()
+        ]
+    });
 
-    res.status(201).json(
-        findApplication(result.lastInsertRowid, req.user.id)
-    );
+    res.status(201).json(result.rows[0]);
 });
 
 // PUT — Update status
 
-app.put('/api/applications/:id', (req, res) => {
+app.put('/api/applications/:id', async (req, res) => {
     const id = Number(req.params.id);
     const { status } = req.body || {};
 
@@ -155,23 +168,27 @@ app.put('/api/applications/:id', (req, res) => {
         });
     }
 
-    const result = db.prepare(`
-        UPDATE applications SET status = ?
-        WHERE id = ? AND user_id = ?
-    `).run(status, id, req.user.id);
+    const result = await db.execute({
+        sql: `
+            UPDATE applications SET status = ?
+            WHERE id = ? AND user_id = ?
+            RETURNING *
+        `,
+        args: [status, id, req.user.id]
+    });
 
-    if (result.changes === 0) {
+    if (!result.rows[0]) {
         return res.status(404).json({
             message: 'Application not found'
         });
     }
 
-    res.json(findApplication(id, req.user.id));
+    res.json(result.rows[0]);
 });
 
 // PATCH — Edit complete application
 
-app.patch('/api/applications/:id', (req, res) => {
+app.patch('/api/applications/:id', async (req, res) => {
     const id = Number(req.params.id);
 
     const data = {
@@ -186,34 +203,38 @@ app.patch('/api/applications/:id', (req, res) => {
         });
     }
 
-    const result = db.prepare(`
-        UPDATE applications
-        SET company = ?, position = ?, status = ?,
-            applied_date = ?, job_url = ?, notes = ?
-        WHERE id = ? AND user_id = ?
-    `).run(
-        data.company.trim(),
-        data.position.trim(),
-        data.status,
-        data.applied_date,
-        data.job_url.trim(),
-        data.notes.trim(),
-        id,
-        req.user.id
-    );
+    const result = await db.execute({
+        sql: `
+            UPDATE applications
+            SET company = ?, position = ?, status = ?,
+                applied_date = ?, job_url = ?, notes = ?
+            WHERE id = ? AND user_id = ?
+            RETURNING *
+        `,
+        args: [
+            data.company.trim(),
+            data.position.trim(),
+            data.status,
+            data.applied_date,
+            data.job_url.trim(),
+            data.notes.trim(),
+            id,
+            req.user.id
+        ]
+    });
 
-    if (result.changes === 0) {
+    if (!result.rows[0]) {
         return res.status(404).json({
             message: 'Application not found'
         });
     }
 
-    res.json(findApplication(id, req.user.id));
+    res.json(result.rows[0]);
 });
 
 // DELETE — Delete own application
 
-app.delete('/api/applications/:id', (req, res) => {
+app.delete('/api/applications/:id', async (req, res) => {
     const id = Number(req.params.id);
 
     if (!validId(id)) {
@@ -222,12 +243,15 @@ app.delete('/api/applications/:id', (req, res) => {
         });
     }
 
-    const result = db.prepare(`
-        DELETE FROM applications
-        WHERE id = ? AND user_id = ?
-    `).run(id, req.user.id);
+    const result = await db.execute({
+        sql: `
+            DELETE FROM applications
+            WHERE id = ? AND user_id = ?
+        `,
+        args: [id, req.user.id]
+    });
 
-    if (result.changes === 0) {
+    if (result.rowsAffected === 0) {
         return res.status(404).json({
             message: 'Application not found'
         });
@@ -237,7 +261,64 @@ app.delete('/api/applications/:id', (req, res) => {
         message: 'Application deleted successfully'
     });
 });
-
-app.listen(PORT, () => {
-    console.log(`Server running at http://localhost:${PORT}`);
+// Handle unknown API routes
+app.use('/api', (req, res) => {
+    res.status(404).json({
+        message: 'API route not found'
+    });
 });
+
+// Serve React production build
+app.use(express.static(
+    path.join(__dirname, '../frontend/dist')
+));
+
+// Central error handler
+
+app.use((error, req, res, next) => {
+    if (res.headersSent) {
+        return next(error);
+    }
+
+    console.error('Server error:', error.code || error.name);
+
+    if (error.type === 'entity.too.large') {
+        return res.status(413).json({
+            message: 'Request body is too large'
+        });
+    }
+
+    if (error.type === 'entity.parse.failed') {
+        return res.status(400).json({
+            message: 'Invalid JSON request'
+        });
+    }
+
+    res.status(500).json({
+        message: 'Something went wrong. Please try again.'
+    });
+});
+
+// Initialize cloud database and start server
+
+async function startServer() {
+    try {
+        await initializeDatabase();
+
+        console.log('Cloud database connected successfully');
+
+        app.listen(PORT, '0.0.0.0', () => {
+            console.log(`Server running on port ${PORT}`);
+        });
+
+    } catch (error) {
+        console.error(
+            'Server startup failed:',
+            error.code || error.name
+        );
+
+        process.exit(1);
+    }
+}
+
+startServer();
