@@ -51,6 +51,7 @@ async function request(path, { body, ...options } = {}) {
       ...options,
       headers: {
         Accept: 'application/json',
+        'X-CareerTrack-Request': '1',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -71,6 +72,11 @@ async function request(path, { body, ...options } = {}) {
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+  window.dispatchEvent(
+    new Event('careertrack:session-expired')
+  )
+}
     const fallback =
       response.status >= 500
         ? `The server couldn’t complete the request (error ${response.status}). Check that the backend is running, then try again.`
@@ -1306,7 +1312,7 @@ function getSummary(total, counts) {
 /* App                                                                */
 /* ------------------------------------------------------------------ */
 
-export default function App() {
+export default function App({ user, onLogout }) {
   const [theme, toggleTheme] = useTheme()
   const view = useView()
   const { toasts, notify, dismiss } = useToasts()
@@ -1317,6 +1323,7 @@ export default function App() {
   const [attempt, setAttempt] = useState(0)
   const [pendingIds, setPendingIds] = useState(() => new Set())
   const [formOpen, setFormOpen] = useState(false)
+  const [logoutBusy, setLogoutBusy] = useState(false)
   const [editTarget, setEditTarget] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [filters, setFilters] = useState({
@@ -1500,6 +1507,27 @@ export default function App() {
 
       <main className="main">
         <header className="page-header">
+          <div className="account-bar">
+  <span>Welcome, {user.name}</span>
+
+  <button
+    type="button"
+    className="button button-secondary"
+    disabled={logoutBusy}
+    onClick={async () => {
+      setLogoutBusy(true)
+      try {
+        await onLogout()
+      } catch (error) {
+        notify(error.message, 'error')
+      } finally {
+        setLogoutBusy(false)
+      }
+    }}
+  >
+    {logoutBusy ? 'Logging out...' : 'Logout'}
+  </button>
+</div>
           <h1 id="page-title" tabIndex={-1}>
             {pageTitle}
           </h1>
